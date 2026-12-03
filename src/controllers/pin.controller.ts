@@ -11,10 +11,25 @@ import { canAccessDirectConversation } from "../lib/direct-conversation";
 import { getSessionUserId } from "../lib/request-auth";
 import type { PinEvent } from "../models/realtime-event";
 import { publishUserEvent } from "../services/event.service";
+import { isPremiumUser } from "../services/premium.service";
 import { loadChannelMessageMeta, loadDirectMessageMeta, metaFor } from "../services/message-meta.service";
 import { getServerMemberIds } from "../services/server-event.service";
 import { toPublicMessage as toPublicChannelMessage } from "./channel-message.controller";
 import { toPublicMessage as toPublicDirectMessage } from "./direct-message.controller";
+
+const PIN_LIMIT_FREE = 3;
+const PIN_LIMIT_PREMIUM = 5;
+
+/** Batas sematan per percakapan: 3 untuk akun gratis, 5 untuk premium. Menyematkan ulang pesan yang sama tidak dihitung. */
+async function pinLimitReached(scope: "direct" | "channel", targetId: string, messageId: string, userId: string) {
+    const pins = await db.select({ messageId: messagePin.messageId }).from(messagePin).where(and(
+        eq(messagePin.scope, scope),
+        eq(messagePin.targetId, targetId),
+    ));
+    if (pins.some(pin => pin.messageId === messageId)) return false;
+    const limit = await isPremiumUser(userId) ? PIN_LIMIT_PREMIUM : PIN_LIMIT_FREE;
+    return pins.length >= limit;
+}
 
 export async function listDirectPins(c: Context) {
     const userId = await getSessionUserId(c);
@@ -60,6 +75,7 @@ export async function pinDirectMessage(c: Context) {
         return c.json({ error: "You do not have access to this conversation" }, 403);
 
     const targetId = directConversationKey(message.senderId, message.recipientId);
+    if (await pinLimitReached("direct", targetId, messageId, userId)) return c.json({ error: "pin_limit" }, 409);
     const [pin] = await db.insert(messagePin).values({
         id: randomUUID(),
         scope: "direct",
@@ -154,6 +170,7 @@ export async function pinChannelMessage(c: Context) {
         isNull(channelMessage.deletedAt),
     )).limit(1);
     if (!message) return c.json({ error: "Message not found" }, 404);
+    if (await pinLimitReached("channel", channelId, messageId, userId)) return c.json({ error: "pin_limit" }, 409);
 
     const [pin] = await db.insert(messagePin).values({
         id: randomUUID(),

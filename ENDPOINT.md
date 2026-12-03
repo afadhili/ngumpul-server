@@ -227,11 +227,38 @@ Alternatif untuk menghitung jadwal 5 menit ke depan di JavaScript adalah `new Da
 
 Preferensi lain yang bisa dikirim melalui `PUT /api/preferences`:
 
-- `theme`: `system`, `light`, `dark`. `textSize`: `small`, `medium`, `large`.
+- `theme`: id tema berupa string (`a-z`, `0-9`, `-`, `_`, maksimal 40 karakter), misalnya `system`, `light`, `dark`, atau `pastelparty`. Tema premium (daftar di `src/lib/premium-themes.ts`) ditolak dengan `403 {error:"premium_required"}` untuk akun tanpa premium aktif. `textSize`: `small`, `medium`, `large`.
 - `wallpaper` dan `bubbleColor`: string maksimal 2048 karakter atau `null`.
 - `chatListSort`: `recent`, `unread`, `name`. `chatListFilter`: `all`, `unread`, `favorites`, `direct`, `groups`.
 - `notifyDirectMessages`, `notifyChannels`, dan `notifyMentions`: boolean.
 - `settings`: objek maksimal 8192 byte. Contoh `{"presenceVisibility":"friends"}` dengan pilihan `everyone`, `friends`, atau `nobody`.
+
+### Premium
+
+Batas sematan per percakapan: 3 untuk akun gratis, 5 untuk premium. Sematan baru di atas batas ditolak dengan `409 {error:"pin_limit"}`.
+
+| Endpoint | Fungsi | Respons |
+|---|---|---|
+| `GET /api/premium` | Status premium akun. | `200 {premium:{active,plan,expiresAt}}`. Akun tanpa langganan: `{active:false,plan:null,expiresAt:null}`. |
+| `POST /api/premium/activate` | Aktifkan premium. Body opsional `{"code":"..."}`. | `200 {premium}`. `403` jika `PREMIUM_ACTIVATION_CODE` diisi dan kode salah. |
+| `POST /api/premium/cancel` | Batalkan premium. | `200 {premium}` dengan `active:false`. |
+
+Env opsional: `PREMIUM_ACTIVATION_CODE` (kode wajib saat aktivasi; kosong = aktivasi terbuka untuk uji) dan `PREMIUM_DURATION_DAYS` (masa berlaku; kosong = tanpa batas).
+
+### Papan gambar
+
+Kontrak data lengkap ada di `docs/PAPAN_GAMBAR_API.md` repo frontend.
+
+| Endpoint | Fungsi | Respons |
+|---|---|---|
+| `POST /api/boards` | Body `{id?,nama,jenis,peserta[],akses,latar,serverId?}`. `jenis` `pribadi` atau `grup`. Peserta pribadi harus teman. Peserta grup harus anggota `serverId`, atau teman pembuat bila `serverId` kosong. | `201 {board}`. `200` bila id sudah milik pembuat yang sama. `403`, `409`. |
+| `GET /api/boards/:id` | Baca papan. | `200 {board}`. `403` bukan peserta, `404`. |
+| `PATCH /api/boards/:id` | Body `nama`, `latar`, `akses` (pembuat saja) atau `thumb` (peserta yang boleh menggambar). | `200 {board}` dengan `rev` naik. |
+| `DELETE /api/boards/:id` | Hapus papan (pembuat saja). | `204`. |
+| `GET /api/boards/:id/ops?after=<n>` | Goresan berurutan, maksimal 5000 per panggilan. | `200 {ops,next}`. |
+| `POST /api/boards/:id/ops` | Body `{op}`. Idempotent berdasarkan `op.id`. | `201 {ok:true}`. `403` bila tidak boleh menggambar. |
+
+WebSocket `/ws/board?boardId=<id>&token=<token>`: setelah tersambung server mengirim `{type:"connected",boardId,canDraw}`. Pesan klien `op` disimpan lalu diteruskan; `live`, `live-batal`, `meta` diteruskan (hanya yang boleh menggambar); `kursor`, `hadir`, `pergi` diteruskan ke semua peserta. Pesan tidak dikembalikan ke pengirim, dan `uid` selalu diisi server dari token. Batas pesan 256 KiB dan 400 pesan per detik per soket. Soket hanya disiarkan di proses yang sama, jadi untuk beberapa instans server perlu pub/sub Redis.
 
 ### Backup dan penerjemahan
 
@@ -345,6 +372,7 @@ Hubungkan socket setelah login. Aplikasi native dapat mengirim `Authorization: B
 | --- | --- | --- |
 | `/ws/dm` | `/ws/dm?peerId=user-b` saat membuka chat dengan teman tanpa blokir. | `connected` dengan `conversationWith`, lalu `direct_message`. |
 | `/ws/channel` | `/ws/channel?channelId=id-channel` saat membuka channel teks di grup yang diikuti. | `connected` dengan `channelId` dan `serverId`, lalu `channel_message`. |
+| `/ws/board` | `/ws/board?boardId=pg_xxx` saat membuka papan gambar yang kamu ikuti. | `connected` dengan `boardId` dan `canDraw`, lalu pesan `op`, `live`, `kursor`, `hadir`, `pergi`, `meta`. |
 | `/ws/user` | Buka satu kali setelah login untuk notifikasi dan perubahan akun atau grup. | `connected` dengan `userId`, lalu event tingkat pengguna. |
 
 ```js

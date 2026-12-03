@@ -11,11 +11,15 @@ import { getServerMemberIds } from "../services/server-event.service";
 import { onRedisRecovery } from "../services/redis-pubsub";
 import { onChatMessage } from "../services/realtime.service";
 import { registerChannelSocket, registerDirectSocket } from "../services/socket-registry.service";
+import { canViewBoard, loadBoard } from "../services/board.service";
+import { attachBoardSocket, closeAllBoardSockets } from "../services/board-socket.service";
 
 const REVALIDATE_INTERVAL_MS = 60_000;
 
 export function attachWebSocket(server: Server) {
     const webSocketServer = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+    // Goresan papan gambar bisa berisi banyak titik, jadi batas ukurannya lebih besar.
+    const boardSocketServer = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
     type SocketScope =
         | { type: "channel"; userId: string; serverId: string; channelId: string }
         | { type: "direct"; userId: string; peerId: string }
@@ -87,6 +91,19 @@ export function attachWebSocket(server: Server) {
                 if (!session) return reject(socket, 401, "Unauthorized");
                 if (!await canAccessDirectConversation(session.user.id, peerId)) return reject(socket, 403, "Forbidden");
                 scope = { type: "direct", userId: session.user.id, peerId };
+            } else if (url.pathname === "/ws/board") {
+                const boardId = url.searchParams.get("boardId")?.trim() ?? "";
+                if (!boardId) return reject(socket, 400, "boardId is required");
+                const session = await readSession(request, token);
+                if (!session) return reject(socket, 401, "Unauthorized");
+                const row = await loadBoard(boardId);
+                if (!row) return reject(socket, 404, "Board not found");
+                if (!canViewBoard(row, session.user.id)) return reject(socket, 403, "Forbidden");
+                if (draining) return reject(socket, 503, "Server is shutting down");
+                boardSocketServer.handleUpgrade(request, socket, head, webSocket => {
+                    attachBoardSocket(webSocket, session.user.id, row);
+                });
+                return;
             } else if (url.pathname === "/ws/user") {
                 const session = await readSession(request, token);
                 if (!session) return reject(socket, 401, "Unauthorized");
@@ -168,6 +185,7 @@ export function attachWebSocket(server: Server) {
     return {
         terminate() {
             for (const client of webSocketServer.clients) client.terminate();
+            for (const client of boardSocketServer.clients) client.terminate();
         },
         async close() {
             draining = true;
@@ -176,8 +194,12 @@ export function attachWebSocket(server: Server) {
             unsubscribeUserEvents();
             unsubscribeRecovery();
             for (const client of webSocketServer.clients) client.close(1001, "Server shutting down");
+            closeAllBoardSockets();
             await new Promise<void>((resolve, reject) => {
                 webSocketServer.close(error => error ? reject(error) : resolve());
+            });
+            await new Promise<void>((resolve, reject) => {
+                boardSocketServer.close(error => error ? reject(error) : resolve());
             });
             await Promise.allSettled(activeWork);
         },
