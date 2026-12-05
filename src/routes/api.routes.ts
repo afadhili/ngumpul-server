@@ -65,6 +65,8 @@ import {
 import { searchChannelMessages, searchDirectMessages } from "../controllers/search.controller";
 import { listTranslationLanguages, translateMessage } from "../controllers/translation.controller";
 import { getMyPreferences, updateMyPreferences } from "../controllers/user-preference.controller";
+import { activatePremium, cancelPremium, getPremium } from "../controllers/premium.controller";
+import { addBoardOp, createBoard, deleteBoard, getBoard, listBoardOps, updateBoard } from "../controllers/board.controller";
 
 import {
     array,
@@ -102,6 +104,18 @@ const callResponse = object({
     createdAt: dateTime, expiresAt: dateTime, answeredAt: nullable(dateTime), endedAt: nullable(dateTime),
 });
 const directCallResponse = object({ call: callResponse });
+
+const premiumState = object({ premium: object({ active: boolean, plan: nullable(string), expiresAt: nullable(dateTime) }) });
+const boardIdParameter = { in: "path", name: "id", required: true, schema: text(1, 64), description: "ID papan gambar (pg_...)." } as const;
+const boardSchema = object({
+    id: string, nama: text(1, 80), pembuat: schemas.id, jenis: choice("pribadi", "grup"),
+    peserta: array(schemas.id),
+    akses: object({ mode: choice("berdua", "saya", "semua", "pilihan"), ids: array(schemas.id) }),
+    latar: choice("putih", "kotak", "titik", "gelap"),
+    dibuat: integer(0), rev: integer(0), thumb: string,
+});
+const boardResponse = object({ board: boardSchema });
+const boardAccessInput = object({ mode: choice("berdua", "saya", "semua", "pilihan"), ids: array(schemas.id) }, []);
 
 const apiRoutes = new Hono()
     .get("/me", ...rest(getCurrentUser, "Akun", "Ambil akun yang sedang login", object({ user: schemas.account })))
@@ -378,7 +392,7 @@ const apiRoutes = new Hono()
         ...rest(pinDirectMessage, "Pesan pribadi", "Sematkan pesan pribadi", schemas.pinned, {
             status: 201,
             responses: { 200: jsonResponse("Pesan sudah disematkan.", schemas.pinned) },
-            errors: [403, 404],
+            errors: [403, 404, 409],
         }),
     )
     .delete(
@@ -614,6 +628,64 @@ const apiRoutes = new Hono()
             object({ preferences: object({ ...schemas.userPreferenceFields, updatedAt: nullable(dateTime) }) }),
             { body: { ...object(schemas.userPreferenceFields, []), minProperties: 1 } },
         ),
+    )
+    .get(
+        "/premium",
+        ...rest(getPremium, "Premium", "Ambil status premium akun", premiumState),
+    )
+    .post(
+        "/premium/activate",
+        ...rest(activatePremium, "Premium", "Aktifkan premium", premiumState, {
+            body: object({ code: text(1, 128) }, []),
+            optionalBody: true,
+            errors: [403],
+        }),
+    )
+    .post(
+        "/premium/cancel",
+        ...rest(cancelPremium, "Premium", "Batalkan premium", premiumState),
+    )
+    .post(
+        "/boards",
+        ...rest(createBoard, "Papan gambar", "Buat papan gambar", boardResponse, {
+            status: 201,
+            body: object({
+                id: text(1, 64), nama: text(1, 80), jenis: choice("pribadi", "grup"), peserta: array(schemas.id),
+                akses: boardAccessInput, latar: choice("putih", "kotak", "titik", "gelap"), serverId: schemas.id,
+            }, ["jenis", "peserta"]),
+            errors: [403, 409],
+        }),
+    )
+    .get(
+        "/boards/:id",
+        ...rest(getBoard, "Papan gambar", "Ambil papan gambar", boardResponse, { parameters: [boardIdParameter], errors: [403, 404] }),
+    )
+    .patch(
+        "/boards/:id",
+        ...rest(updateBoard, "Papan gambar", "Ubah nama, latar, akses, atau gambar kecil papan", boardResponse, {
+            parameters: [boardIdParameter],
+            body: object({ nama: text(1, 80), latar: choice("putih", "kotak", "titik", "gelap"), akses: boardAccessInput, thumb: string }, []),
+            errors: [403, 404],
+        }),
+    )
+    .delete(
+        "/boards/:id",
+        ...rest(deleteBoard, "Papan gambar", "Hapus papan gambar (hanya pembuat)", undefined, {
+            status: 204, parameters: [boardIdParameter], errors: [403, 404],
+        }),
+    )
+    .get(
+        "/boards/:id/ops",
+        ...rest(listBoardOps, "Papan gambar", "Ambil goresan papan berurutan", object({ ops: array({ type: "object" }), next: integer(0) }), {
+            parameters: [boardIdParameter, query("after", integer(0), false, "Jumlah goresan yang sudah dimiliki klien.")],
+            errors: [400, 403, 404],
+        }),
+    )
+    .post(
+        "/boards/:id/ops",
+        ...rest(addBoardOp, "Papan gambar", "Simpan satu goresan (cadangan bila WebSocket putus)", object({ ok: boolean }), {
+            status: 201, parameters: [boardIdParameter], body: object({ op: { type: "object" } }), errors: [403, 404],
+        }),
     )
     .get(
         "/backup",

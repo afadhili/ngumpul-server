@@ -240,7 +240,7 @@ const serverRoutes = new Hono()
         ...rest(pinChannelMessage, "Pesan channel", "Sematkan pesan channel", schemas.pinned, {
             status: 201,
             responses: { 200: jsonResponse("Pesan sudah disematkan.", schemas.pinned) },
-            errors: [404],
+            errors: [404, 409],
         }),
     )
     .delete(

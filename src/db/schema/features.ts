@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+    bigserial,
     boolean,
     check,
     index,
@@ -266,5 +267,62 @@ export const messageSubmission = pgTable(
         primaryKey({ columns: [table.userId, table.scope, table.targetId, table.clientMessageId] }),
         check("message_submission_scope_check", sql`${table.scope} IN ('direct','channel')`),
         index("message_submission_created_idx").on(table.createdAt),
+    ],
+);
+
+/** Langganan premium. Satu baris per akun; `active` dihitung dari status dan masa berlaku. */
+export const premiumSubscription = pgTable(
+    "premium_subscription",
+    {
+        userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+        plan: text("plan").notNull().default("premium"),
+        status: text("status").notNull().default("active"),
+        source: text("source").notNull().default("manual"),
+        startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+        expiresAt: timestamp("expires_at", { withTimezone: true }),
+        cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    },
+    table => [check("premium_subscription_status_check", sql`${table.status} IN ('active','cancelled')`)],
+);
+
+/** Papan gambar. `participants` dan `accessIds` berisi ID akun. */
+export const board = pgTable(
+    "board",
+    {
+        id: text("id").primaryKey(),
+        name: text("name").notNull(),
+        createdBy: text("created_by").notNull().references(() => user.id, { onDelete: "cascade" }),
+        kind: text("kind").notNull(),
+        serverId: text("server_id"),
+        background: text("background").notNull().default("putih"),
+        accessMode: text("access_mode").notNull(),
+        accessIds: jsonb("access_ids").notNull().default(sql`'[]'::jsonb`),
+        participants: jsonb("participants").notNull().default(sql`'[]'::jsonb`),
+        thumb: text("thumb").notNull().default(""),
+        rev: integer("rev").notNull().default(0),
+        createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    table => [
+        check("board_kind_check", sql`${table.kind} IN ('pribadi','grup')`),
+        check("board_background_check", sql`${table.background} IN ('putih','kotak','titik','gelap')`),
+        check("board_access_mode_check", sql`${table.accessMode} IN ('berdua','saya','semua','pilihan')`),
+        index("board_created_by_idx").on(table.createdBy, table.createdAt),
+    ],
+);
+
+/** Goresan papan, disimpan berurutan (`seq`). `data` adalah goresan apa adanya dari klien. */
+export const boardOp = pgTable(
+    "board_op",
+    {
+        seq: bigserial("seq", { mode: "number" }).primaryKey(),
+        boardId: text("board_id").notNull().references(() => board.id, { onDelete: "cascade" }),
+        opId: text("op_id").notNull(),
+        userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+        data: jsonb("data").notNull(),
+        createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    table => [
+        uniqueIndex("board_op_board_op_unique").on(table.boardId, table.opId),
+        index("board_op_board_seq_idx").on(table.boardId, table.seq),
     ],
 );

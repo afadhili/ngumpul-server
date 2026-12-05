@@ -3,8 +3,9 @@ import type { Context } from "hono";
 import { db } from "../db/index";
 import { userPreference } from "../db/schema/features";
 import { getSessionUserId } from "../lib/request-auth";
+import { PREMIUM_THEMES, THEME_ID_PATTERN } from "../lib/premium-themes";
+import { isPremiumUser } from "../services/premium.service";
 
-const THEMES = ["system", "light", "dark"] as const;
 const TEXT_SIZES = ["small", "medium", "large"] as const;
 const CHAT_LIST_SORTS = ["recent", "unread", "name"] as const;
 const CHAT_LIST_FILTERS = ["all", "unread", "favorites", "direct", "groups"] as const;
@@ -66,8 +67,11 @@ export async function updateMyPreferences(c: Context) {
     const patch: Partial<typeof userPreference.$inferInsert> = {};
 
     if (record.theme !== undefined) {
-        if (typeof record.theme !== "string" || !THEMES.includes(record.theme as typeof THEMES[number])) {
-            return c.json({ error: `theme must be one of ${THEMES.join(", ")}` }, 400);
+        if (typeof record.theme !== "string" || !THEME_ID_PATTERN.test(record.theme)) {
+            return c.json({ error: "theme must be a theme id (a-z, 0-9, - or _, up to 40 characters)" }, 400);
+        }
+        if (PREMIUM_THEMES.has(record.theme) && !await isPremiumUser(userId)) {
+            return c.json({ error: "premium_required" }, 403);
         }
         patch.theme = record.theme;
     }

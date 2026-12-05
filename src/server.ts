@@ -17,7 +17,7 @@ if (!Number.isInteger(port) || port < 0 || port > 65_535) {
 
 const httpServer = serve({ fetch: app.fetch, port }, info => {
     console.log(`Server listening on http://localhost:${info.port}`);
-    console.log(`WebSocket available at ws://localhost:${info.port}/ws/channel, /ws/dm and /ws/user`);
+    console.log(`WebSocket available at ws://localhost:${info.port}/ws/channel, /ws/dm, /ws/user and /ws/board`);
 }) as HttpServer;
 httpServer.requestTimeout = 30_000;
 httpServer.headersTimeout = 10_000;

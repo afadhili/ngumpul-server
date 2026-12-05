@@ -335,7 +335,7 @@ export const presence = object({
 
 const settings = { type: "object", properties: { presenceVisibility: visibility }, additionalProperties: true } satisfies Schema;
 export const userPreferenceFields = {
-    theme: choice("system", "light", "dark"),
+    theme: text(1, 40),
     wallpaper: nullable(text(0, 2048)),
     bubbleColor: nullable(text(0, 2048)),
     textSize: choice("small", "medium", "large"),
