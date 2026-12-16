@@ -157,6 +157,7 @@ Gunakan ID grup dan channel **teks** dari daftar channel. Akses memerlukan keang
 | `DELETE /api/servers/:serverId/channels/:channelId/messages/:messageId/pin` | Lepas sematan berdasarkan ID pesan. | `204`, atau `404` jika sematan tidak ditemukan. |
 | `GET /api/channels/:channelId/read-state` | Baca penanda terakhir untuk akun ini. | `200 {readState}` dengan `lastReadMessageId`, `lastReadAt`, dan `markedUnread`. |
 | `PUT /api/channels/:channelId/read-state` | Body `{"messageId":"id-pesan-terakhir"}` atau `{"markedUnread":true}`. | `200 {readState}`. ID pesan harus berasal dari channel ini. |
+| `GET /api/channels/:channelId/messages/:messageId/readers` | Info pesan grup, hanya untuk pengirim pesan. | `200 {messageId, sentAt, readers[], remaining[]}`; setiap anggota berisi `userId`, `name`, `username`, `image`. `readers` = sudah membaca (berdasarkan `lastReadAt` ≥ waktu pesan), `remaining` = belum. Waktu baca per pesan tidak disimpan. `403` bila bukan pengirim. |
 | `GET /api/servers/:serverId/unread` | Tampilkan jumlah pesan belum dibaca per channel grup. | `200 {channels}` dengan `channelId`, `unreadCount`, dan `lastMessageAt`. |
 
 ### Body pesan

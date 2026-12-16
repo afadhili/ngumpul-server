@@ -250,6 +250,14 @@ export function messagePage(message: Schema) {
     return object({ messages: array(message), nextCursor: nullable(string) });
 }
 
+const readerProfile = object({ userId: id, name: string, username: nullable(string), image: nullable(string) });
+export const messageReaders = object({
+    messageId: id,
+    sentAt: dateTime,
+    readers: array(readerProfile),
+    remaining: array(readerProfile),
+});
+
 export const readState = object({
     readState: object({
         channelId: id,
