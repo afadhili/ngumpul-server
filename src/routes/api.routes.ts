@@ -55,7 +55,7 @@ import {
 import { listDirectPins, pinDirectMessage, unpinDirectMessage } from "../controllers/pin.controller";
 import { closePoll, getPoll, retractPollVote, voteOnPoll } from "../controllers/poll.controller";
 import { getUserPresence, listFriendPresence, updateMyPresence } from "../controllers/presence.controller";
-import { getChannelReadState, updateChannelReadState } from "../controllers/read-state.controller";
+import { getChannelMessageReaders, getChannelReadState, updateChannelReadState } from "../controllers/read-state.controller";
 import {
     cancelScheduledMessage,
     createScheduledMessage,
@@ -447,6 +447,10 @@ const apiRoutes = new Hono()
     .post(
         "/polls/:pollId/close",
         ...rest(closePoll, "Polling", "Tutup pemungutan suara", schemas.pollResult, { errors: [403, 404] }),
+    )
+    .get(
+        "/channels/:channelId/messages/:messageId/readers",
+        ...rest(getChannelMessageReaders, "Percakapan", "Daftar anggota yang sudah membaca pesan (info pesan grup)", schemas.messageReaders, { errors: [403, 404] }),
     )
     .get(
         "/channels/:channelId/read-state",
